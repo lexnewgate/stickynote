@@ -1,6 +1,6 @@
 # StickyNote
 
-[简体中文](README.md) · [Download for Windows x64](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-win-x64.zip) · [Releases](https://github.com/lexnewgate/stickynote/releases)
+[简体中文](README.md) · **[Download installer for Windows x64](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-Setup.exe)** · [Portable ZIP](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-win-x64.zip) · [Releases](https://github.com/lexnewgate/stickynote/releases)
 
 A native Windows sticky notes app with optional sync to a private repository in your own GitHub account. Notes work offline. You can open one window per note, pin a shopping list above another app, or find a closed note by searching the notes list.
 
@@ -11,12 +11,19 @@ A native Windows sticky notes app with optional sync to a private repository in 
 
 ## Get started
 
-1. Download **StickyNote-win-x64.zip** from [Releases](https://github.com/lexnewgate/stickynote/releases/latest) and extract the whole folder on Windows 10 or 11 x64.
-2. Run **StickyNote.exe**. Keep the `tools` folder next to it. The ZIP includes the .NET runtime and GitHub CLI. No separate Git installation is required.
+1. Download and run **[StickyNote-Setup.exe](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-Setup.exe)** on Windows 10 or 11 x64. If you're coming from v1.0.0, choose **Quit** in the tray menu first. The installer keeps your notes and sync settings.
+2. Accept the default location and choose whether to create a desktop shortcut or launch at sign-in. No administrator rights are required. StickyNote opens after setup. You can find it in the Start menu later.
 3. Write a note. Use **…** to change its color, pin it, show the list, or delete it. Drag the title bar to move it and the edges to resize it.
 4. Closing a note keeps it in the list. Double-click the tray icon to reopen the list. Choose **Quit** in the tray menu to exit and remember the open windows.
 
-The Windows package is unsigned. You can compare the output of `Get-FileHash .\StickyNote-win-x64.zip -Algorithm SHA256` with the checksum on the release page. To update, quit the app first and replace the extracted application folder. Local data lives separately.
+## Installation and automatic updates
+
+- **Installed edition** defaults to `%LOCALAPPDATA%\Programs\StickyNote` for the current user. Quit the app and use Windows Settings → Installed apps to uninstall it. Your local data and private GitHub repository stay intact.
+- **Automatic updates** start with v1.1.0. StickyNote checks GitHub for a stable release about 15 seconds after launch and every 12 hours thereafter. No account or sync setup is needed. If you approve an update, the app downloads the installer, verifies its size and SHA-256, waits for any active sync, saves your notes, installs and restarts. If the download or verification fails, your current version keeps running.
+- **Check for updates** is available in Settings and in the tray menu. You can turn automatic checks off in Settings. The check uses the public GitHub Releases API and sends no note content.
+- **Portable edition** users can extract the whole ZIP and run **StickyNote.exe** with the `tools` folder alongside it. Accepting an in-app update switches to the installed edition and leaves the original folder intact. To keep using ZIPs, decline the installer, quit and replace the application folder manually. Both editions include .NET and GitHub CLI. No separate Git installation is required.
+
+The Windows package is unsigned. For manual downloads, compare the output of `Get-FileHash .\StickyNote-Setup.exe -Algorithm SHA256` with the matching .sha256 file on the [release page](https://github.com/lexnewgate/stickynote/releases/latest).
 
 ## Write and organize
 
@@ -53,7 +60,7 @@ Each synced note is a readable `notes/<id>.md` file with a metadata comment, rel
 
 ## Build and test
 
-On Windows x64 with the .NET 10 SDK, run these commands from the repository root.
+Install the .NET 10 SDK and [Inno Setup 7](https://jrsoftware.org/inno-setup) with Simplified Chinese language support on Windows x64. Run these commands from the repository root.
 
 ```powershell
 dotnet run --project tests -c Release
@@ -61,5 +68,7 @@ dotnet run --project tests -c Release
 ```
 
 The tests open temporary WPF windows and use a simulated GitHub service. They exercise rich text, persistence, image transfer, conflicts, deletion and privacy checks. The optional `--live` test writes fixture commits to the signed-in account's real private repository. Use a dedicated test account. The build downloads GitHub CLI v2.108.0, verifies its SHA-256 and writes the ZIP and checksum under `artifacts\`.
+
+The build also generates the installer and its checksum. Pass `-Iscc` to specify ISCC.exe or `-ZipOnly` to skip the installer. The default tests also cover version checks and download verification. For future releases, use a vMAJOR.MINOR.PATCH tag and attach StickyNote-Setup.exe before publishing the stable release so existing clients can find it.
 
 [MIT license](LICENSE). The distribution includes separate notices for GitHub CLI and .NET under `licenses\`.

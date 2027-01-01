@@ -74,6 +74,7 @@ internal sealed class State
     public List<Note> Notes { get; set; } = [];
     public Placement Home { get; set; } = new() { W = 390, H = 580, Open = true };
     public bool ConfirmDelete { get; set; } = true;
+    public bool AutoUpdate { get; set; } = true;
     public int Theme { get; set; }
     public int FontSize { get; set; } = 16;
     public string? Account { get; set; }

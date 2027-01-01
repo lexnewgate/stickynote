@@ -1,6 +1,14 @@
-# Run from a PowerShell prompt with the .NET 10 SDK installed.
+# Run from a PowerShell prompt with the .NET 10 SDK and Inno Setup 7.
+param([string]$Iscc = $env:ISCC, [switch]$ZipOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+if (!$ZipOnly -and !$Iscc) {
+    $Iscc = @("$PSScriptRoot/artifacts/inno/ISCC.exe", "$env:LOCALAPPDATA/Programs/Inno Setup 7/ISCC.exe",
+        "$env:ProgramFiles/Inno Setup 7/ISCC.exe", "$([Environment]::GetFolderPath('ProgramFilesX86'))/Inno Setup 7/ISCC.exe",
+        (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source) |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if (!$Iscc) { throw 'Install Inno Setup 7 or pass -Iscc <path to ISCC.exe> or -ZipOnly' }
+}
 $name = 'StickyNote-win-x64'
 $root = Join-Path $PSScriptRoot 'artifacts'
 $stage = Join-Path $root ([Guid]::NewGuid().ToString('N'))
@@ -36,3 +44,12 @@ Compress-Archive -Path $dist -DestinationPath $zip -Force
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name.zip" | Set-Content "$zip.sha256" -Encoding ascii
 Write-Output "$zip  $hash"
+if (!$ZipOnly) {
+    $version = ([xml](Get-Content -Raw src/StickyNote.csproj)).Project.PropertyGroup.Version
+    & $Iscc /Q "/DAppVersion=$version" "/DDist=$dist" "$PSScriptRoot/setup.iss"
+    if ($LASTEXITCODE -ne 0) { throw "Installer build failed ($LASTEXITCODE)" }
+    $setup = "$root/StickyNote-Setup.exe"
+    $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  StickyNote-Setup.exe" | Set-Content "$setup.sha256" -Encoding ascii
+    Write-Output "$setup  $hash"
+}

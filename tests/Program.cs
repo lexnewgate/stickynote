@@ -25,6 +25,11 @@ class Program
         {
             bool english = args.Contains("--english");
             System.Globalization.CultureInfo.CurrentUICulture = new(english ? "en-US" : "zh-CN");
+            if (args.Contains("--check-release"))
+            {
+                CheckRelease().GetAwaiter().GetResult();
+                return 0;
+            }
             if (args.Contains("--device"))
             {
                 using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -45,6 +50,7 @@ class Program
                 return 0;
             }
             Network(new Fake(), png, false).GetAwaiter().GetResult();
+            UpdateTests().GetAwaiter().GetResult();
             s.Data.Theme = 1;
             var app = new Desk(s);
             var n = new Note { Body = "<p><b>桌面便签 · StickyNote</b></p>\n<p> </p>\n<ul><li>按 Ctrl + N 新建便签</li></ul>\n<ul><li>从剪贴板粘贴图片</li></ul>\n<ul><li><s>整理桌面</s></li></ul>", Color = 0 };
@@ -96,6 +102,76 @@ class Program
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         finally { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
+    }
+
+    static async Task CheckRelease()
+    {
+        var update = await Updates.Default.Latest(new Version(1, 0, 0), default);
+        Check(update?.Version == Updates.Current, "production feed offers published build to older clients");
+        var path = await Updates.Default.Fetch(update!, Root, new Progress<int>(), default);
+        Check(Store.Hash(File.ReadAllBytes(path)) == Store.Hash(File.ReadAllBytes("artifacts/StickyNote-Setup.exe")),
+            "published update matches local installer");
+        Check(await Updates.Default.Latest(Updates.Current, default) == null, "current build does not prompt again");
+    }
+
+    sealed class Feed : System.Net.Http.HttpMessageHandler
+    {
+        public byte[] Bytes = [9, 8, 7];
+        public string Digest = "sha256:" + Store.Hash([9, 8, 7]);
+        public bool Preview, Draft;
+        public string Url = "https://github.com/lexnewgate/stickynote/releases/download/v1.10.0/StickyNote-Setup.exe";
+
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+        {
+            var response = new System.Net.Http.HttpResponseMessage();
+            if (request.RequestUri!.Host == "api.github.com")
+                response.Content = new System.Net.Http.StringContent(JsonSerializer.Serialize(new
+                {
+                    tag_name = "v1.10.0", draft = Draft, prerelease = Preview,
+                    assets = new[] { new { name = "StickyNote-Setup.exe", state = "uploaded", size = 3, browser_download_url = Url, digest = Digest } }
+                }));
+            else response.Content = new System.Net.Http.ByteArrayContent(Bytes);
+            return Task.FromResult(response);
+        }
+    }
+
+    static async Task UpdateTests()
+    {
+        var feed = new Feed();
+        using var http = new System.Net.Http.HttpClient(feed);
+        var service = new Updates(http);
+        var current = new Version(1, 9, 0);
+        var next = await service.Latest(current, default);
+        Check(next?.Version == new Version(1, 10, 0), "numeric version ordering");
+        Check(await service.Latest(next!.Version, default) == null &&
+            await service.Latest(new Version(2, 0, 0), default) == null, "ignore same and older versions");
+        feed.Preview = true;
+        Check(await service.Latest(current, default) == null, "ignore prereleases");
+        feed.Preview = false;
+        feed.Draft = true;
+        Check(await service.Latest(current, default) == null, "ignore drafts");
+        feed.Draft = false;
+        var cache = Path.Combine(Root, "Updates");
+        var path = await service.Fetch(next, cache, new Progress<int>(), default);
+        Check(File.ReadAllBytes(path).SequenceEqual(feed.Bytes), "download verified");
+        Updates.Clean(cache);
+        async Task Reject(Func<Task> run, string test)
+        {
+            try { await run(); throw new Exception("Accepted invalid update"); }
+            catch (InvalidDataException) { Check(!Directory.EnumerateFiles(cache).Any(), test); }
+        }
+        feed.Bytes = [1, 2];
+        await Reject(() => service.Fetch(next, cache, new Progress<int>(), default), "reject truncated file");
+        feed.Bytes = [1, 2, 3];
+        await Reject(() => service.Fetch(next, cache, new Progress<int>(), default), "reject wrong checksum");
+        feed.Bytes = [1, 2, 3, 4];
+        await Reject(() => service.Fetch(next, cache, new Progress<int>(), default), "reject oversized file");
+        var saved = feed.Digest;
+        feed.Digest = "";
+        await Reject(() => service.Latest(current, default), "reject missing hash");
+        feed.Digest = saved;
+        feed.Url = "https://example.com/StickyNote-Setup.exe";
+        await Reject(() => service.Latest(current, default), "reject unrelated asset URL");
     }
 
     static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);

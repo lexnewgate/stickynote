@@ -7,6 +7,9 @@ internal sealed class HomeWindow : FrameWindow
 {
     readonly StackPanel cards = new();
     readonly StackPanel status = new();
+    readonly StackPanel updatePanel = new();
+    readonly TextBlock updateMessage = Label("", 13, Muted);
+    bool? showingCancel;
     readonly TextBox query = new();
     bool settings;
     string Heading => settings ? T("设置", "Settings") : T("便签", "Sticky Notes");
@@ -177,6 +180,8 @@ internal sealed class HomeWindow : FrameWindow
             box.Click += (_, _) => handler(box.IsChecked == true);
             panel.Children.Add(box);
         }
+        Check(T("自动检查新版本", "Automatically check for updates"), App.Data.AutoUpdate,
+            b => { App.Data.AutoUpdate = b; App.SaveSoon(); });
         Check(T("删除前询问", "Confirm before deleting"), App.Data.ConfirmDelete, b => { App.Data.ConfirmDelete = b; App.SaveSoon(); });
         const string key = @"Software\Microsoft\Windows\CurrentVersion\Run";
         Check(T("登录 Windows 时启动", "Start when I sign in to Windows"),
@@ -190,8 +195,35 @@ internal sealed class HomeWindow : FrameWindow
                 }
                 catch (Exception ex) { Alert(ex); }
             });
+        Section("StickyNote  v" + Updates.Current);
+        if (updatePanel.Parent is StackPanel other) other.Children.Remove(updatePanel);
+        panel.Children.Add(updatePanel);
+        showingCancel = null;
+        ShowUpdate();
         panel.Children.Add(ActionButton(T("退出 StickyNote", "Quit StickyNote"), App.Quit));
         return panel;
+    }
+
+    public void ShowUpdate()
+    {
+        if (!settings) return;
+        updateMessage.Text = App.UpdateStatus;
+        updateMessage.Foreground = Muted;
+        updateMessage.Visibility = App.UpdateStatus.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // Keep the same Cancel button under the mouse while progress changes.
+        if (showingCancel == App.Checking)
+        {
+            if (App.Installing) updatePanel.BringIntoView();
+            return;
+        }
+        showingCancel = App.Checking;
+        updatePanel.Children.Clear();
+        updatePanel.Children.Add(updateMessage);
+        if (App.Checking)
+            updatePanel.Children.Add(ActionButton(T("取消更新", "Cancel update"), App.CancelUpdate));
+        else
+            updatePanel.Children.Add(ActionButton(T("检查更新", "Check for updates"), async () => await App.CheckUpdate(true)));
+        if (App.Installing) updatePanel.BringIntoView();
     }
 
     public void UpdateStatus()

@@ -12,6 +12,14 @@ internal sealed class Desk : Application
     readonly DispatcherTimer save = new() { Interval = TimeSpan.FromMilliseconds(350) };
     readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(60) };
     readonly DispatcherTimer push = new() { Interval = TimeSpan.FromSeconds(6) };
+    readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    readonly Updates updater;
+    readonly string downloads;
+    Version? notified;
+    CancellationTokenSource? update;
+    public bool Checking => update != null;
+    public bool Installing { get; private set; }
+    public string UpdateStatus { get; private set; } = "";
     readonly GitHub hub = new();
     CancellationTokenSource? signIn;
     public string? DeviceCode { get; private set; }
@@ -39,9 +47,11 @@ internal sealed class Desk : Application
         catch (Exception ex) { Alert(ex); }
     }
 
-    internal Desk(Store store)
+    internal Desk(Store store, Updates? service = null, string? cache = null)
     {
         Store = store;
+        updater = service ?? Updates.Default;
+        downloads = cache ?? Path.Combine(Root, "Updates");
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Ui.Theme(Data.Theme);
         engine = new SyncEngine(store, hub)
@@ -58,6 +68,11 @@ internal sealed class Desk : Application
         save.Tick += (_, _) => Flush();
         poll.Tick += async (_, _) => await Sync();
         push.Tick += async (_, _) => { push.Stop(); await Sync(); };
+        updateTimer.Tick += async (_, _) =>
+        {
+            updateTimer.Interval = TimeSpan.FromHours(12);
+            if (Data.AutoUpdate) await CheckUpdate(false);
+        };
         SessionEnding += (_, _) => { quitting = true; Flush(); };
         Exit += (_, _) => tray?.Dispose();
     }
@@ -71,6 +86,7 @@ internal sealed class Desk : Application
         menu.Items.Add(T("显示所有便签", "Show all notes"), null, (_, _) => { foreach (var n in Data.Notes.Where(n => !n.Deleted)) Open(n); });
         menu.Items.Add(T("隐藏所有便签", "Hide all notes"), null, (_, _) => { foreach (var w in opened.Values) w.Hide(); });
         menu.Items.Add(T("设置", "Settings"), null, (_, _) => List(true));
+        menu.Items.Add(T("检查更新", "Check for updates"), null, async (_, _) => { List(true); await CheckUpdate(true); });
         menu.Items.Add(T("退出", "Quit"), null, (_, _) => Quit());
         tray = new Forms.NotifyIcon
         {
@@ -84,6 +100,8 @@ internal sealed class Desk : Application
         Restore();
         if (Data.Notes.Count == 0) New(home);
         poll.Start();
+        updateTimer.Start();
+        Updates.Clean(downloads);
         _ = Sync();
     }
 
@@ -175,9 +193,10 @@ internal sealed class Desk : Application
     {
         if (!saving && !quitting && !save.IsEnabled) save.Start();
     }
-    public void Flush()
+    public void Flush() => TryFlush();
+    bool TryFlush()
     {
-        if (saving) return;
+        if (saving) return false;
         save.Stop();
         saving = true;
         try
@@ -185,8 +204,9 @@ internal sealed class Desk : Application
             foreach (var w in opened.Values) w.Capture();
             Store.Save();
             if (changed) { home?.Cards(); changed = false; }
+            return true;
         }
-        catch (Exception ex) { Alert(ex); }
+        catch (Exception ex) { Alert(ex); return false; }
         finally { saving = false; }
     }
     public void Disconnect()
@@ -221,7 +241,7 @@ internal sealed class Desk : Application
     }
     public async Task Sync(bool connect = false, bool login = false)
     {
-        if (Busy || !connect && !Data.Sync) return;
+        if (quitting || Installing || Busy || !connect && !Data.Sync) return;
         Busy = true;
         Status = T("正在同步…", "Syncing…");
         home?.UpdateStatus();
@@ -254,10 +274,77 @@ internal sealed class Desk : Application
         catch (Exception ex) { Status = ex.Message; }
         finally { Busy = false; home?.UpdateStatus(); }
     }
+    public void CancelUpdate() => update?.Cancel();
+    void ReportUpdate(string message)
+    {
+        UpdateStatus = message;
+        home?.ShowUpdate();
+    }
+    public async Task CheckUpdate(bool manual)
+    {
+        if (Checking || quitting) return;
+        using var operation = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        update = operation;
+        var token = operation.Token;
+        ReportUpdate(T("正在检查更新…", "Checking for updates…"));
+        try
+        {
+            var release = await updater.Latest(Updates.Current, token);
+            if (release == null)
+            {
+                ReportUpdate(T("已是最新版本", "Up to date"));
+                return;
+            }
+            ReportUpdate(T("发现新版本 ", "Available version ") + release.Version);
+            if (quitting || !manual && (!Data.AutoUpdate || notified == release.Version)) return;
+            notified = release.Version;
+            string portable = File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe")) ? "" :
+                T("\n当前为免安装版，确认后将切换到安装版，原文件会保留。",
+                    "\nThis will switch your portable copy to the installed version and keep the old files.");
+            var choice = MessageBox.Show(
+                T($"发现 StickyNote {release.Version}。现在下载、安装并重启？便签会自动保存。",
+                  $"StickyNote {release.Version} is available. Download, install and restart now? Your notes will be saved.") + portable,
+                "StickyNote", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No);
+            if (choice != MessageBoxResult.Yes || quitting) return;
+            bool listWasOpen = Data.Home.Open;
+            Installing = true;
+            List(true);
+            if (!listWasOpen) Data.Home.Open = false;
+            ReportUpdate(T("正在下载…", "Downloading…"));
+            var progress = new Progress<int>(p =>
+            {
+                if (update == operation && Installing && p < 100) ReportUpdate(T("正在下载 ", "Downloading ") + p + "%");
+            });
+            var file = await updater.Fetch(release, downloads, progress, token);
+            if (Busy) ReportUpdate(T("等待本次同步完成…", "Waiting for sync…"));
+            while (Busy) await Task.Delay(250, token);
+            token.ThrowIfCancellationRequested();
+            if (quitting || !TryFlush())
+            {
+                ReportUpdate(T("未保存，已中止更新", "Update stopped. Could not save notes."));
+                return;
+            }
+            Updates.Launch(file);
+            quitting = true;
+            Shutdown();
+        }
+        catch (OperationCanceledException) { ReportUpdate(T("更新已取消或超时", "Update cancelled or timed out")); }
+        catch (Exception ex)
+        {
+            ReportUpdate(T("更新失败，请重试。", "Update failed. Try again. ") + ex.Message);
+        }
+        finally
+        {
+            Installing = false;
+            update = null;
+            if (!quitting) home?.ShowUpdate();
+        }
+    }
     public void Quit()
     {
         quitting = true;
         CancelLogin();
+        CancelUpdate();
         Flush();
         Shutdown();
     }

@@ -1,6 +1,6 @@
 # StickyNote 桌面便签
 
-[English](README.en.md) · [下载 Windows x64 版](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-win-x64.zip) · [全部版本](https://github.com/lexnewgate/stickynote/releases)
+[English](README.en.md) · **[下载安装程序（Windows x64）](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-Setup.exe)** · [免安装 ZIP](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-win-x64.zip) · [全部版本](https://github.com/lexnewgate/stickynote/releases)
 
 一款原生 Windows 桌面便签。每张便签都能独立移动、缩放和置顶。断网时照常记录，需要跨电脑使用时，再开启 GitHub 私有仓库同步。
 
@@ -11,12 +11,19 @@
 
 ## 第一次使用
 
-1. 从 [GitHub Releases](https://github.com/lexnewgate/stickynote/releases/latest) 下载 **StickyNote-win-x64.zip**，在 Windows 10 或 11 x64 上完整解压。
-2. 双击 **StickyNote.exe**。请保留旁边的 `tools` 文件夹。压缩包已包含 .NET 运行时和 GitHub CLI，无需另装 Git。
+1. 在 Windows 10 或 11 x64 上下载并双击 **[StickyNote-Setup.exe](https://github.com/lexnewgate/stickynote/releases/latest/download/StickyNote-Setup.exe)**。从 v1.0.0 升级时，请先右键托盘图标选择 **退出**。原有便签和同步设置会自动沿用。
+2. 按默认选项安装即可，无需解压、选择目录或提供管理员权限。桌面快捷方式和登录时启动可选。安装完成后自动打开便签，以后可以从开始菜单搜索 StickyNote。
 3. 直接输入内容。拖动顶部移动窗口，拖动边缘调整大小。点右上角 **…** 可以换色、置顶、打开列表或删除。
 4. 点 **×** 关闭单张便签后，内容仍在列表中。双击系统托盘图标可重新打开列表。从托盘菜单选择 **退出**，下次启动会恢复打开的便签和窗口位置。
 
-当前版本没有 Windows 代码签名。可以在 PowerShell 中运行 `Get-FileHash .\StickyNote-win-x64.zip -Algorithm SHA256`，与发布页的校验值核对。更新时先退出程序，再替换解压后的应用目录。便签数据另存于本机用户目录。
+## 安装与自动更新
+
+- **安装版** 默认放在 `%LOCALAPPDATA%\Programs\StickyNote`，仅供当前用户使用。程序与便签数据分开。退出程序后，可从 Windows 的「已安装的应用」中卸载，保留本机便签和 GitHub 私有仓库。
+- **自动更新** 从 v1.1.0 起，启动约 15 秒后检查一次，之后每 12 小时检查一次 GitHub 上的最新正式版。无需登录或开启便签同步。发现新版会先询问，确认后才下载安装包。应用核对文件大小和 SHA-256，等待同步结束，保存便签，安装并重启。下载或校验失败会继续使用当前版本。
+- **手动检查** 可从托盘菜单或「设置 → 检查更新」触发。设置中可关闭自动检查。检查更新使用公开的 GitHub Releases API，不会上传便签内容。
+- **免安装版** 完整解压 ZIP，保留 `tools` 文件夹，运行 **StickyNote.exe**。在免安装版中接受更新会切换到安装版，并保留原目录。要继续使用 ZIP，请拒绝安装，退出后手动替换程序目录。两种版本均含 .NET 和 GitHub CLI，无需另装 Git。
+
+当前安装包未做 Windows 代码签名。手动下载后可在 PowerShell 中运行 `Get-FileHash .\StickyNote-Setup.exe -Algorithm SHA256`，与[发布页](https://github.com/lexnewgate/stickynote/releases/latest)的同名 .sha256 文件核对。
 
 ## 记录与整理
 
@@ -53,7 +60,7 @@
 
 ## 自行构建和测试
 
-在 Windows x64 上安装 .NET 10 SDK，在项目根目录运行以下命令。
+在 Windows x64 上安装 .NET 10 SDK 和 [Inno Setup 7](https://jrsoftware.org/inno-setup)（含简体中文语言文件），在项目根目录运行以下命令。
 
 ```powershell
 dotnet run --project tests -c Release
@@ -61,5 +68,7 @@ dotnet run --project tests -c Release
 ```
 
 默认测试会打开临时 WPF 窗口并模拟 GitHub 服务，检查富文本、本地保存、图片同步、冲突、删除和隐私保护。可选的 `--live` 测试会在已登录账号的真实私有仓库写入测试提交，请使用专门的测试账号。构建脚本下载 GitHub CLI v2.108.0，核对 SHA-256 后，将压缩包和校验文件写入 `artifacts\`。
+
+构建脚本同时生成安装程序及其校验文件。可用 `-Iscc` 指定 ISCC.exe 路径，或用 `-ZipOnly` 跳过安装包构建。默认测试也会检查更新版本比较和文件校验。发布新版本时请使用 v主版本.次版本.补丁号 标签，并在正式发布前上传同名的 StickyNote-Setup.exe，以便旧版识别。
 
 使用 [MIT 许可证](LICENSE)。发行包内的 `licenses\` 目录包含 GitHub CLI 和 .NET 的许可说明。
