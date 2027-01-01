@@ -48,8 +48,19 @@ internal sealed class HomeWindow : FrameWindow
         if (!settings) bar.Add(IconButton("\uE713", T("设置", "Settings"), () => Page(true)), Dock.Right);
         bar.Add(new Border());
         body.Add(bar);
-        var header = Label(Heading, 26, Text, true);
-        header.Margin = new(17, 3, 17, 14);
+        var header = new DockPanel { Margin = new(17, 3, 12, 14) };
+        if (!settings)
+        {
+            Button Command(string label, string hint, Action action)
+            {
+                var b = Btn(Label(label, 13, Accent), hint, action, double.NaN, 30);
+                b.Padding = new(6, 0, 6, 0);
+                return b;
+            }
+            header.Add(Command(T("隐藏全部", "Hide all"), T("隐藏所有便签", "Hide all notes"), App.HideAllNotes), Dock.Right);
+            header.Add(Command(T("显示全部", "Show all"), T("显示所有便签", "Show all notes"), App.ShowAllNotes), Dock.Right);
+        }
+        header.Add(Label(Heading, 26, Text, true));
         body.Add(header);
         if (!settings)
         {

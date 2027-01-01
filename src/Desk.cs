@@ -83,8 +83,8 @@ internal sealed class Desk : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add(T("新建便签", "New note"), null, (_, _) => New());
         menu.Items.Add(T("便签列表", "Notes list"), null, (_, _) => List());
-        menu.Items.Add(T("显示所有便签", "Show all notes"), null, (_, _) => { foreach (var n in Data.Notes.Where(n => !n.Deleted)) Open(n); });
-        menu.Items.Add(T("隐藏所有便签", "Hide all notes"), null, (_, _) => { foreach (var w in opened.Values) w.Hide(); });
+        menu.Items.Add(T("显示所有便签", "Show all notes"), null, (_, _) => ShowAllNotes());
+        menu.Items.Add(T("隐藏所有便签", "Hide all notes"), null, (_, _) => HideAllNotes());
         menu.Items.Add(T("设置", "Settings"), null, (_, _) => List(true));
         menu.Items.Add(T("检查更新", "Check for updates"), null, async (_, _) => { List(true); await CheckUpdate(true); });
         menu.Items.Add(T("退出", "Quit"), null, (_, _) => Quit());
@@ -105,6 +105,14 @@ internal sealed class Desk : Application
         _ = Sync();
     }
 
+    public void ShowAllNotes()
+    {
+        foreach (var n in Data.Notes.Where(n => !n.Deleted)) Open(n);
+    }
+    public void HideAllNotes()
+    {
+        foreach (var w in opened.Values) w.Hide();
+    }
     public void Restore()
     {
         foreach (var n in Data.Notes.Where(n => !n.Deleted && n.Window.Open && !opened.ContainsKey(n))) Open(n);

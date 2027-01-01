@@ -70,6 +70,7 @@ class Program
             Check(RichText.Encode(w.Editor.Document).Contains("<ul><li><s>"), "bullet + strikethrough");
             TestTitles(app, list, w, n);
             Screenshot(list, "list");
+            TestShowAll(app, list, w);
             w.Activate();
             Pump();
             Screenshot(w, "note");
@@ -117,6 +118,28 @@ class Program
         }
     }
 
+    static void TestShowAll(Desk app, HomeWindow list, NoteWindow first)
+    {
+        void Click(string hint)
+        {
+            var command = Descendants<Button>(list).Single(b => hint.Equals(b.ToolTip));
+            command.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+        }
+        var deleted = new Note { Deleted = true };
+        app.Data.Notes.Add(deleted);
+        var show = Ui.T("显示所有便签", "Show all notes");
+        Click(show);
+        var notes = app.Windows.OfType<NoteWindow>().ToArray();
+        Check(notes.Length == 3 && notes.All(w => w.IsVisible) && !deleted.Window.Open, "show all opens each non-deleted note");
+        Click(Ui.T("隐藏所有便签", "Hide all notes"));
+        Check(list.IsVisible && notes.All(w => !w.IsVisible), "hide all keeps the list");
+        Click(show);
+        Check(notes.All(w => w.IsVisible) && app.Windows.OfType<NoteWindow>().Count() == 3, "show all restores existing windows");
+        foreach (var note in notes.Where(w => w != first)) note.Close();
+        app.Data.Notes.Remove(deleted);
+    }
+
     static void TestTitles(Desk app, HomeWindow list, NoteWindow w, Note n)
     {
         static bool Hit(TextBox input)
@@ -131,7 +154,23 @@ class Program
         w.Activate();
         Pump();
         Check(Hit(top), "note title receives clicks");
-        top.Focus();
+        var field = (TitleField)top.Parent;
+        bool TitleMouse(RoutedEvent evt)
+        {
+            var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = evt };
+            field.RaiseEvent(press);
+            return press.Handled;
+        }
+        // WPF emits a move on capture using the physical mouse state, even for a simulated click.
+        static void IgnoreMove(object sender, MouseEventArgs e) => e.Handled = true;
+        field.PreviewMouseMove += IgnoreMove;
+        Check(TitleMouse(UIElement.PreviewMouseLeftButtonDownEvent) && field.IsMouseCaptured && !top.IsKeyboardFocused,
+            "press leaves title available for dragging");
+        field.PreviewMouseMove -= IgnoreMove;
+        Check(TitleMouse(UIElement.MouseLeftButtonUpEvent) && top.IsKeyboardFocused && !field.IsMouseCaptured,
+            "release without dragging starts editing");
+        Check(!TitleMouse(UIElement.PreviewMouseLeftButtonDownEvent), "editing preserves text selection");
         top.Text = title;
         top.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(top), 0, Key.Enter)
             { RoutedEvent = Keyboard.KeyDownEvent });

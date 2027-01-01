@@ -119,8 +119,9 @@ internal sealed class NoteWindow : FrameWindow
         var more = IconButton("\uE712", T("更多", "More"), Menu, ink);
         bar.Add(more, Dock.Right);
         if (Topmost) bar.Add(IconButton("\uE718", T("取消置顶", "Unpin"), Pin, ink), Dock.Right);
-        // Leave a drag area between the title and the window controls.
+        // The gap stays draggable even while selecting text in the title.
         titleField = new TitleField(App, note, () => Editor.Focus(), 15) { Margin = new(0, 5, 44, 4) };
+        EnableTitleDrag(titleField);
         bar.Add(titleField);
         format.Children.Clear();
         string[] titles = [T("加粗", "Bold"), T("斜体", "Italic"), T("下划线", "Underline"), T("删除线", "Strikethrough"), T("项目符号", "Bullets")];
@@ -137,6 +138,39 @@ internal sealed class NoteWindow : FrameWindow
         Highlight();
         VisibilityChanged();
         Caption();
+    }
+    void EnableTitleDrag(TitleField field)
+    {
+        var input = field.Input;
+        input.Cursor = Cursors.Arrow;
+        input.IsKeyboardFocusedChanged += (_, _) => input.Cursor = input.IsKeyboardFocused ? Cursors.IBeam : Cursors.Arrow;
+        Point start = default;
+        // Defer editing until release. Once editing, let TextBox handle selection normally.
+        field.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (input.IsKeyboardFocused) return;
+            start = e.GetPosition(field);
+            e.Handled = field.CaptureMouse();
+        };
+        field.MouseMove += (_, e) =>
+        {
+            if (!field.IsMouseCaptured) return;
+            if (e.LeftButton != MouseButtonState.Pressed) { field.ReleaseMouseCapture(); return; }
+            var delta = e.GetPosition(field) - start;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            e.Handled = true;
+            field.ReleaseMouseCapture();
+            DragMove();
+        };
+        field.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!field.IsMouseCaptured) return;
+            e.Handled = true;
+            field.ReleaseMouseCapture();
+            input.Focus();
+            input.CaretIndex = Math.Max(0, input.GetCharacterIndexFromPoint(start, true));
+        };
     }
     public void UpdateTitle()
     {
