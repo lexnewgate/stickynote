@@ -7,6 +7,7 @@
 ## 和 Windows 自带便签有什么不同？
 
 - **同步到自己的 GitHub。** [Windows 自带便签](https://support.microsoft.com/en-us/windows/apps/stickynotes/get-started-with-sticky-notes)通过微软账号同步。StickyNote 默认只保存在本机，连接 GitHub 后，每张便签都会在你的私有仓库里存成一个 Markdown 文件。想找回改动前的内容，可以在 GitHub 上查看这个文件的历史记录。
+- **给便签加标题。** 点击便签顶部的「添加标题」，输入后按回车就能接着写正文。在列表里，把鼠标移到便签上，点击时间旁边也能编辑标题。标题可以留空，也能用来搜索。连接 GitHub 后，标题会随正文一起同步。
 - **单张便签可以置顶。** 在便签右上角选择 **… → 窗口置顶**，切到其他应用时还能看到它。
 
 两款应用的便签彼此独立。StickyNote 不会自动导入 Windows 自带便签里的内容。

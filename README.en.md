@@ -7,6 +7,7 @@ I like how easy it is to jot something down in Windows Sticky Notes and leave it
 ## What's different from Windows Sticky Notes?
 
 - **Sync to your own GitHub account.** [Windows Sticky Notes](https://support.microsoft.com/en-us/windows/apps/stickynotes/get-started-with-sticky-notes) syncs through a Microsoft account. StickyNote keeps your notes on your PC until you connect GitHub. Each synced note gets its own Markdown file in your private repository. Open the file's history on GitHub to find an earlier version.
+- **Give a note a title.** Click **Add title** at the top of a note, type a title, and press Enter to keep writing in the body. In the list, hover over a note and click beside the timestamp to edit its title. Titles are optional, searchable, and sync with the rest of the note when you connect GitHub.
 - **Keep a note on top.** Choose **… → Always on top** in the upper-right corner of a note to keep it visible while you work in another app.
 
 The two apps keep separate notes. StickyNote doesn't automatically import your existing Windows Sticky Notes.

@@ -3,7 +3,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -66,6 +68,7 @@ class Program
             Pump();
             Check(w.IsVisible && list.IsVisible && w.Editor.ActualHeight > 0, "desktop windows");
             Check(RichText.Encode(w.Editor.Document).Contains("<ul><li><s>"), "bullet + strikethrough");
+            TestTitles(app, list, w, n);
             Screenshot(list, "list");
             w.Activate();
             Pump();
@@ -96,7 +99,7 @@ class Program
             app.Open(n);
             app.Data.ConfirmDelete = false;
             app.Delete(n);
-            Check(new Store(Root).Data.Notes.First().Deleted, "delete persists");
+            Check(new Store(Root).Data.Notes.First() is { Deleted: true, Title: "" }, "delete clears title");
             app.Quit();
             return 0;
         }
@@ -104,10 +107,77 @@ class Program
         finally { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
     }
 
+    static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
+
+    static void TestTitles(Desk app, HomeWindow list, NoteWindow w, Note n)
+    {
+        static bool Hit(TextBox input)
+        {
+            var window = Window.GetWindow(input);
+            var center = input.TranslatePoint(new Point(input.ActualWidth / 2, input.ActualHeight / 2), window);
+            return window.InputHitTest(center) is DependencyObject hit && (hit == input || input.IsAncestorOf(hit));
+        }
+        string body = n.Body;
+        var top = Descendants<TitleField>(w).Single().Input;
+        string title = Ui.T("本周计划", "Weekly plans");
+        w.Activate();
+        Pump();
+        Check(Hit(top), "note title receives clicks");
+        top.Focus();
+        top.Text = title;
+        top.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(top), 0, Key.Enter)
+            { RoutedEvent = Keyboard.KeyDownEvent });
+        Check(w.Editor.IsKeyboardFocusWithin, "enter returns to body");
+        app.Flush();
+        list.Activate();
+        Pump();
+        var query = Descendants<TextBox>(list).Single(t => t.Tag == null);
+        query.Text = title;
+        Pump();
+        var card = Descendants<TitleField>(list).Single().Input;
+        Check(Hit(card), "card title receives clicks");
+        Check(card.Text == title && w.Title.StartsWith(title), "title in list, search and caption");
+        card.Focus();
+        card.Text = "临时 <&> 🚀";
+        app.Flush();
+        Pump();
+        Check(card.IsKeyboardFocused && card.IsLoaded && top.Text == card.Text, "card keeps focus through autosave");
+        card.AppendText("第二次输入");
+        app.Flush();
+        Check(new Store(Root).Data.Notes.First().Title == card.Text && n.Body == body, "card rename persists without changing body");
+        query.Focus();
+        Pump();
+        Check(!Descendants<TitleField>(list).Any(), "search refreshes after editing");
+        query.Clear();
+        top.Clear();
+        app.Flush();
+        Check(n.Title == "" && n.Body == body && !n.Markdown().Contains("<!--StickyNote title-->"), "clear title and restore legacy format");
+        top.Text = title;
+        app.Flush();
+        Pump();
+        var legacyRoot = Path.Combine(Root, "legacy");
+        Directory.CreateDirectory(legacyRoot);
+        var legacy = new Note { Title = title, Body = "<p>正文</p>" };
+        string cached = legacy.Markdown().Split('\n', 2)[1].Trim();
+        File.WriteAllText(Path.Combine(legacyRoot, "notes.json"), JsonSerializer.Serialize(new
+            { Notes = new[] { new { Body = body }, new { Body = cached } } }));
+        var upgraded = new Store(legacyRoot).Data.Notes;
+        Check(upgraded[0].Title == "" && upgraded[0].Body == body && upgraded[1].Title == title &&
+            upgraded[1].Body == legacy.Body, "upgrade local notes and titles cached by older clients");
+    }
+
     static async Task CheckRelease()
     {
-        var update = await Updates.Default.Latest(new Version(1, 0, 0), default);
-        Check(update?.Version == Updates.Current, "production feed offers published build to older clients");
+        var update = await Updates.Default.Latest(new Version(1, 1, 0), default);
+        Check(update?.Version == Updates.Current, "production feed offers published build to v1.1.0");
         var path = await Updates.Default.Fetch(update!, Root, new Progress<int>(), default);
         Check(Store.Hash(File.ReadAllBytes(path)) == Store.Hash(File.ReadAllBytes("artifacts/StickyNote-Setup.exe")),
             "published update matches local installer");
@@ -193,13 +263,14 @@ class Program
         var b = new Store(Path.Combine(Root, "b"));
         var sa = new SyncEngine(a, api);
         var sb = new SyncEngine(b, api);
-        var n = new Note { Body = "<p><b>StickyNote</b> · 测试 🚀</p>", Images = [a.PutImage(png)] };
+        var n = new Note { Title = "计划 & 🚀 </b> -->", Body = "<p><b>StickyNote</b> · 测试 🚀</p>", Images = [a.PutImage(png)] };
         a.Data.Notes.Add(n);
         await sa.Run(true);
         Check(!n.Dirty && n.BaseSha != null, "Git commit and baseline");
         await sb.Run(true);
         var copy = b.Data.Notes.Single(x => x.Id == n.Id);
-        Check(copy.Markdown() == n.Markdown() && File.ReadAllBytes(b.Asset(n.Images[0])).SequenceEqual(png), "second device downloads text, formatting and image");
+        Check(copy.Title == n.Title && copy.Body == n.Body && copy.Markdown() == n.Markdown() &&
+            File.ReadAllBytes(b.Asset(n.Images[0])).SequenceEqual(png), "second device downloads title, text, formatting and image");
         copy.Body = "<p>Updated</p>";
         copy.Dirty = true;
         await sb.Run();
@@ -211,6 +282,17 @@ class Program
             Check(conflicts == 1 && a.Data.Notes.Count == 2 && a.Data.Notes.Any(x => x.Body == copy.Body), "offline conflict keeps both versions");
             await sb.Run();
             Check(b.Data.Notes.Count == 2, "conflict copy synchronized");
+            var titleOnly = new Note { Title = "只有标题" };
+            a.Data.Notes.Add(titleOnly);
+            await sa.Run();
+            await sb.Run();
+            var received = b.Data.Notes.Single(x => x.Id == titleOnly.Id);
+            Check(received.Title == titleOnly.Title && received.Preview() == "", "sync title without body");
+            received.Title = "";
+            received.Dirty = true;
+            await sb.Run();
+            await sa.Run();
+            Check(a.Data.Notes.Single(x => x.Id == titleOnly.Id).Title == "", "sync title removal");
             var fake = (Fake)api;
             fake.IsPrivate = false;
             try { await sa.Run(); throw new Exception("Public repo accepted"); }

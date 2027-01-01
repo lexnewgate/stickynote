@@ -20,6 +20,7 @@ internal sealed class NoteWindow : FrameWindow
     readonly Note note;
     readonly DockPanel body = new();
     readonly DockPanel bar;
+    TitleField titleField = null!;
     readonly UniformGrid format = new() { Rows = 1, Columns = 6, Height = 38, Margin = new(6, 0, 6, 3) };
     readonly StackPanel images = new() { Orientation = Orientation.Horizontal };
     readonly ScrollViewer gallery = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -62,6 +63,7 @@ internal sealed class NoteWindow : FrameWindow
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (titleField.IsKeyboardFocusWithin) return;
             if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.L)
             {
                 Toggle(4);
@@ -89,7 +91,9 @@ internal sealed class NoteWindow : FrameWindow
     void VisibilityChanged()
     {
         bool show = IsActive || IsMouseOver;
-        foreach (UIElement child in bar.Children) child.Visibility = show ? Visibility.Visible : Visibility.Hidden;
+        foreach (UIElement child in bar.Children)
+            child.Visibility = show || child == titleField && !string.IsNullOrWhiteSpace(note.Title)
+                ? Visibility.Visible : Visibility.Hidden;
         format.Visibility = show ? Visibility.Visible : Visibility.Hidden;
         bar.Background = show ? Paint(Swatches[note.Color]) : Brushes.Transparent;
         if (Dark && show) bar.Background = Paint("#33FFFFFF");
@@ -115,7 +119,9 @@ internal sealed class NoteWindow : FrameWindow
         var more = IconButton("\uE712", T("更多", "More"), Menu, ink);
         bar.Add(more, Dock.Right);
         if (Topmost) bar.Add(IconButton("\uE718", T("取消置顶", "Unpin"), Pin, ink), Dock.Right);
-        bar.Add(new Border());
+        // Leave a drag area between the title and the window controls.
+        titleField = new TitleField(App, note, () => Editor.Focus(), 15) { Margin = new(0, 5, 44, 4) };
+        bar.Add(titleField);
         format.Children.Clear();
         string[] titles = [T("加粗", "Bold"), T("斜体", "Italic"), T("下划线", "Underline"), T("删除线", "Strikethrough"), T("项目符号", "Bullets")];
         for (int i = 0; i < 5; i++)
@@ -132,9 +138,15 @@ internal sealed class NoteWindow : FrameWindow
         VisibilityChanged();
         Caption();
     }
+    public void UpdateTitle()
+    {
+        if (titleField.Input.Text != note.Title) titleField.Input.Text = note.Title;
+        VisibilityChanged();
+        Caption();
+    }
     void Caption()
     {
-        var line = note.Preview().Split('\n')[0];
+        var line = string.IsNullOrWhiteSpace(note.Title) ? note.Preview().Split('\n')[0] : note.Title;
         Title = (line.Length == 0 ? T("便签", "Note") : line[..Math.Min(60, line.Length)]) + " · StickyNote";
     }
     void Toggle(int index)

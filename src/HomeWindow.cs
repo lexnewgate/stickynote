@@ -11,6 +11,7 @@ internal sealed class HomeWindow : FrameWindow
     readonly TextBlock updateMessage = Label("", 13, Muted);
     bool? showingCancel;
     readonly TextBox query = new();
+    bool refreshPending;
     bool settings;
     string Heading => settings ? T("设置", "Settings") : T("便签", "Sticky Notes");
     public HomeWindow(Desk app) : base(app, app.Data.Home, 320, 320)
@@ -26,7 +27,7 @@ internal sealed class HomeWindow : FrameWindow
                 query.SelectAll();
                 e.Handled = true;
             }
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Escape && !cards.IsKeyboardFocusWithin)
             {
                 if (settings) Page(false);
                 else query.Clear();
@@ -87,11 +88,21 @@ internal sealed class HomeWindow : FrameWindow
     }
 
     IEnumerable<Note> Matches() => App.Data.Notes.Where(n => !n.Deleted &&
-        (query.Text.Length == 0 || n.Preview().Contains(query.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+        (query.Text.Length == 0 || n.Title.Contains(query.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)
+            || n.Preview().Contains(query.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)))
         .OrderByDescending(n => n.Edited);
     public void Cards()
     {
         if (settings) return;
+        // Autosave and sync can refresh the list mid-keystroke. Keep the active editor
+        // in place until focus leaves it, even if its new title no longer matches.
+        if (cards.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox { Tag: Note editing }
+            && !editing.Deleted && App.Data.Notes.Contains(editing))
+        {
+            refreshPending = true;
+            return;
+        }
+        refreshPending = false;
         cards.Children.Clear();
         foreach (var n in Matches())
         {
@@ -108,7 +119,13 @@ internal sealed class HomeWindow : FrameWindow
             var more = Btn(Symbol("\uE712", ink, 15), T("更多", "More"), () => menu.IsOpen = true, 30, 24);
             menu.PlacementTarget = more;
             header.Add(more, Dock.Right);
-            header.Add(new Border());
+            var title = new TitleField(App, n, () => query.Focus(), hintTarget: content) { Margin = new(10, 0, 4, 0) };
+            title.Input.Tag = n;
+            title.Input.LostKeyboardFocus += (_, _) => Dispatcher.InvokeAsync(() =>
+            {
+                if (refreshPending) Cards();
+            });
+            header.Add(title);
             content.Children.Add(header);
             if (n.Images.Count != 0)
             {
@@ -118,7 +135,8 @@ internal sealed class HomeWindow : FrameWindow
                 content.Children.Add(gallery);
             }
             string preview = n.Preview();
-            var text = Label(preview.Length == 0 && n.Images.Count == 0 ? T("空白便签", "Empty note") : preview, 15, ink);
+            var text = Label(preview.Length == 0 && n.Images.Count == 0 && string.IsNullOrWhiteSpace(n.Title)
+                ? T("空白便签", "Empty note") : preview, 15, ink);
             text.MaxHeight = 82;
             text.LineHeight = 20;
             text.TextTrimming = TextTrimming.CharacterEllipsis;

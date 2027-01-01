@@ -107,6 +107,63 @@ internal static class Ui
     public static void Alert(Exception e) => MessageBox.Show(e.Message, "StickyNote", MessageBoxButton.OK, MessageBoxImage.Warning);
 }
 
+internal sealed class TitleField : Grid
+{
+    internal readonly TextBox Input;
+    readonly TextBlock display;
+    readonly string hint = T("添加标题", "Add title");
+    readonly UIElement? hintTarget;
+
+    public TitleField(Desk app, Note note, Action finish, double size = 14, UIElement? hintTarget = null)
+    {
+        this.hintTarget = hintTarget;
+        if (hintTarget != null)
+        {
+            hintTarget.MouseEnter += (_, _) => RenderTitle();
+            hintTarget.MouseLeave += (_, _) => RenderTitle();
+        }
+        var ink = Ink(note.Color);
+        Input = new TextBox
+        {
+            Text = note.Title, Background = Brushes.Transparent, BorderThickness = new(0),
+            Foreground = ink, CaretBrush = ink, FontSize = size, FontWeight = FontWeights.SemiBold,
+            VerticalContentAlignment = VerticalAlignment.Center, Padding = new(0), Cursor = Cursors.IBeam
+        };
+        System.Windows.Automation.AutomationProperties.SetName(Input, T("便签标题", "Note title"));
+        display = Label("", size, ink, true);
+        display.IsHitTestVisible = false;
+        display.TextWrapping = TextWrapping.NoWrap;
+        display.TextTrimming = TextTrimming.CharacterEllipsis;
+        display.Margin = new(2, 0, 2, 0);
+        Children.Add(Input);
+        Children.Add(display);
+        Input.TextChanged += (_, _) =>
+        {
+            app.Rename(note, Input.Text);
+            RenderTitle();
+        };
+        Input.IsKeyboardFocusedChanged += (_, _) => RenderTitle();
+        Input.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Enter or Key.Escape)) return;
+            e.Handled = true;
+            finish();
+        };
+        RenderTitle();
+    }
+
+    void RenderTitle()
+    {
+        bool empty = string.IsNullOrWhiteSpace(Input.Text);
+        display.Text = empty ? hint : Input.Text;
+        display.Opacity = empty ? .55 : 1;
+        display.FontWeight = empty ? FontWeights.Normal : FontWeights.SemiBold;
+        display.Visibility = Input.IsKeyboardFocused || (empty && hintTarget?.IsMouseOver == false)
+            ? Visibility.Hidden : Visibility.Visible;
+        Input.Opacity = Input.IsKeyboardFocused ? 1 : 0;
+    }
+}
+
 internal abstract class FrameWindow : Window
 {
     readonly Placement position;

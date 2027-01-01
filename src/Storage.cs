@@ -21,6 +21,7 @@ internal sealed class Note
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public DateTimeOffset Edited { get; set; } = DateTimeOffset.UtcNow;
     public int Color { get; set; }
+    public string Title { get; set; } = "";
     public string Body { get; set; } = "<p />";
     public List<string> Images { get; set; } = [];
     public bool Deleted { get; set; }
@@ -37,7 +38,11 @@ internal sealed class Note
     {
         string header = $"<!-- StickyNote/1 {Edited:O} {Color} {(Deleted ? "deleted" : "active")} -->\n";
         if (Deleted) return header;
-        return header + string.Concat(Images.Select(id => $"![image](../assets/{id}.png)\n\n")) + Body + "\n";
+        // Older clients can still display the title as a bold first paragraph.
+        string title = Title.Length == 0 ? "" :
+            new XElement("p", new XComment("StickyNote title"), new XElement("b", Title))
+                .ToString(SaveOptions.DisableFormatting) + "\n";
+        return header + string.Concat(Images.Select(id => $"![image](../assets/{id}.png)\n\n")) + title + Body + "\n";
     }
 
     public static Note Read(string id, string sha, string md)
@@ -61,11 +66,22 @@ internal sealed class Note
             body = body[img.Length..];
         }
         n.Body = body.Trim();
+        n.ExtractTitle();
         var doc = n.Document();
         if (!doc.HasElements || doc.Descendants().Any(x =>
             x.Name.ToString() is not ("p" or "ul" or "li" or "b" or "i" or "u" or "s" or "br") || x.HasAttributes))
             throw new InvalidDataException("Unsupported note markup");
         return n;
+    }
+
+    // Also handles notes previously downloaded into the local cache by older versions.
+    public void ExtractTitle()
+    {
+        if (Title.Length != 0 || !Body.StartsWith("<p><!--StickyNote title-->", StringComparison.Ordinal)) return;
+        var title = Regex.Match(Body, @"\A<p><!--StickyNote title--><b>[^<]*</b></p>\r?\n");
+        if (!title.Success) return;
+        Title = XElement.Parse(title.Value, LoadOptions.PreserveWhitespace).Value.ReplaceLineEndings(" ");
+        Body = Body[title.Length..];
     }
 }
 
@@ -97,6 +113,7 @@ internal sealed class Store
         Directory.CreateDirectory(assets);
         Data = File.Exists(file) ? JsonSerializer.Deserialize<State>(File.ReadAllBytes(file), Json)
             ?? throw new InvalidDataException(file) : new();
+        foreach (var note in Data.Notes) note.ExtractTitle();
     }
 
     public void Save()

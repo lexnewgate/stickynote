@@ -171,6 +171,7 @@ internal sealed class Desk : Application
         if (opened.TryGetValue(n, out var w)) w.Close();
         n.Deleted = true;
         n.Images.Clear();
+        n.Title = "";
         n.Body = "<p />";
         Edit(n);
         Flush();
@@ -181,6 +182,14 @@ internal sealed class Desk : Application
         foreach (var w in opened.Values) w.Refresh();
         home?.Page(true);
         SaveSoon();
+    }
+    public void Rename(Note n, string title)
+    {
+        title = RichText.XmlText(title).ReplaceLineEndings(" ");
+        if (n.Title == title) return;
+        n.Title = title;
+        Edit(n);
+        if (opened.TryGetValue(n, out var w)) w.UpdateTitle();
     }
     public void Edit(Note n)
     {

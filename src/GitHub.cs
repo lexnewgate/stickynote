@@ -172,7 +172,7 @@ internal sealed class SyncEngine(Store store, IApi api)
         Flush?.Invoke();
         // Snapshot exactly the bytes being committed. A later edit must stay dirty.
         var pending = Data.Notes.Where(n => n.Dirty &&
-            (n.BaseSha != null || (!n.Deleted && (n.Images.Count > 0 || n.Preview().Length > 0)))).Select(n =>
+            (n.BaseSha != null || (!n.Deleted && (n.Images.Count > 0 || !string.IsNullOrWhiteSpace(n.Title) || n.Preview().Length > 0)))).Select(n =>
             (Note: n, Text: n.Markdown(), Images: n.Images.ToArray())).ToArray();
         if (pending.Length > 0)
         {

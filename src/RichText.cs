@@ -28,6 +28,9 @@ internal static class RichText
         return string.Join("\n", Blocks(doc.Blocks).Select(x => x.ToString(SaveOptions.DisableFormatting)));
     }
 
+    public static string XmlText(string text) =>
+        string.Concat(text.EnumerateRunes().Where(x => x.Value > 65535 || XmlConvert.IsXmlChar((char)x.Value)));
+
     static void Append(XElement line, InlineCollection inlines)
     {
         foreach (Inline inline in inlines)
@@ -35,8 +38,7 @@ internal static class RichText
             if (inline is LineBreak) line.Add(new XElement("br"));
             if (inline is Span span) Append(line, span.Inlines);
             if (inline is not Run r || r.Text.Length == 0) continue;
-            var text = string.Concat(r.Text.EnumerateRunes().Where(x => x.Value > 65535 || XmlConvert.IsXmlChar((char)x.Value)));
-            XNode x = new XText(text);
+            XNode x = new XText(XmlText(r.Text));
             if (r.FontWeight.ToOpenTypeWeight() >= 600) x = new XElement("b", x);
             if (r.FontStyle == FontStyles.Italic) x = new XElement("i", x);
             if (Has(r.TextDecorations, TextDecorationLocation.Underline)) x = new XElement("u", x);
